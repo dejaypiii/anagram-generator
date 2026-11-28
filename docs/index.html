@@ -1,0 +1,295 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Anagramm-Generator</title>
+<meta name="description" content="Anagramme aus echten Wörtern finden – sortiert danach, wie viel Sinn sie ergeben. Deutsch und Englisch.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%232f6f5e'/><text x='16' y='22' font-family='Georgia,serif' font-size='17' text-anchor='middle' fill='white'>Aa</text></svg>">
+<style>
+:root {
+  --bg: #f6f5f1;
+  --surface: #ffffff;
+  --surface-2: #efede7;
+  --text: #1d1f1e;
+  --muted: #65696a;
+  --border: #dcd9d1;
+  --accent: #2f6f5e;
+  --accent-text: #ffffff;
+  --focus: #2f6f5e55;
+  --r-top: #2f7d4f;
+  --r-good: #2f6a9a;
+  --r-ok: #a86b12;
+  --r-weak: #8a8d8f;
+  --bar-bg: #e7e4dc;
+  --shadow: 0 1px 2px rgb(0 0 0 / .05), 0 4px 16px rgb(0 0 0 / .04);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #141615; --surface: #1d201f; --surface-2: #262a28; --text: #ecebe6; --muted: #a0a5a3;
+    --border: #343937; --accent: #6cc0a5; --accent-text: #0e1a16; --focus: #6cc0a555;
+    --r-top: #6fcf92; --r-good: #79b4e6; --r-ok: #e3ad55; --r-weak: #8e9493; --bar-bg: #2c302e;
+    --shadow: none;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #141615; --surface: #1d201f; --surface-2: #262a28; --text: #ecebe6; --muted: #a0a5a3;
+  --border: #343937; --accent: #6cc0a5; --accent-text: #0e1a16; --focus: #6cc0a555;
+  --r-top: #6fcf92; --r-good: #79b4e6; --r-ok: #e3ad55; --r-weak: #8e9493; --bar-bg: #2c302e;
+  --shadow: none;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0; background: var(--bg); color: var(--text);
+  font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+main { max-width: 680px; margin: 0 auto; padding: 28px 16px 48px; }
+h1 { font-family: Georgia, "Times New Roman", serif; font-weight: 600; font-size: 1.9rem; letter-spacing: -.01em; margin: 0 0 4px; }
+.lead { color: var(--muted); margin: 0 0 22px; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 16px; box-shadow: var(--shadow); }
+.search { display: flex; gap: 8px; }
+.search input {
+  flex: 1; min-width: 0; font: inherit; font-size: 1.15rem; padding: 12px 14px;
+  border: 1px solid var(--border); border-radius: 10px; background: var(--bg); color: var(--text);
+}
+input:focus-visible, button:focus-visible, textarea:focus-visible, summary:focus-visible { outline: 3px solid var(--focus); outline-offset: 1px; }
+.btn {
+  font: inherit; font-weight: 600; padding: 12px 18px; border: 0; border-radius: 10px;
+  background: var(--accent); color: var(--accent-text); cursor: pointer; white-space: nowrap;
+}
+.btn:disabled { opacity: .6; cursor: progress; }
+.row { display: flex; flex-wrap: wrap; gap: 14px 22px; margin-top: 14px; align-items: center; }
+.field-label { display: block; font-size: .78rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin-bottom: 5px; }
+.seg { display: inline-flex; background: var(--surface-2); border-radius: 9px; padding: 3px; }
+.seg input { position: absolute; opacity: 0; pointer-events: none; }
+.seg label { padding: 6px 12px; border-radius: 7px; cursor: pointer; font-size: .93rem; color: var(--muted); user-select: none; }
+.seg input:checked + label { background: var(--surface); color: var(--text); font-weight: 600; box-shadow: 0 1px 2px rgb(0 0 0 / .12); }
+.seg input:focus-visible + label { outline: 3px solid var(--focus); }
+.checks { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-top: 14px; font-size: .95rem; }
+.checks label { display: inline-flex; align-items: center; gap: 7px; cursor: pointer; }
+.checks input { width: 17px; height: 17px; accent-color: var(--accent); }
+details { margin-top: 14px; border-top: 1px solid var(--border); padding-top: 10px; }
+summary { cursor: pointer; color: var(--muted); font-size: .93rem; }
+.adv { display: grid; gap: 14px; margin-top: 12px; }
+.adv input[type=range] { width: 100%; accent-color: var(--accent); }
+.adv textarea {
+  width: 100%; min-height: 70px; font: inherit; font-size: .93rem; padding: 8px 10px;
+  border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); resize: vertical;
+}
+.hint { color: var(--muted); font-size: .85rem; margin: 4px 0 0; }
+#status { margin: 22px 2px 10px; color: var(--muted); font-size: .93rem; min-height: 1.4em; }
+#status.error { color: #c0392b; }
+ol#results { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.res {
+  display: grid; grid-template-columns: 2.2em 1fr auto; align-items: center; gap: 4px 12px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 11px 14px;
+}
+.rank { color: var(--muted); font-variant-numeric: tabular-nums; font-size: .9rem; text-align: right; }
+.text { font-size: 1.12rem; font-weight: 600; overflow-wrap: anywhere; }
+.lang { font-size: .7rem; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); border: 1px solid var(--border); border-radius: 5px; padding: 0 5px; margin-left: 8px; vertical-align: 2px; }
+.score { font-variant-numeric: tabular-nums; font-weight: 700; font-size: 1.05rem; text-align: right; }
+.meta { grid-column: 2 / 4; display: flex; align-items: center; gap: 10px; }
+.bar { flex: 1; height: 5px; background: var(--bar-bg); border-radius: 3px; overflow: hidden; }
+.bar span { display: block; height: 100%; border-radius: 3px; }
+.rating { font-size: .82rem; white-space: nowrap; }
+.r-top { --c: var(--r-top); } .r-good { --c: var(--r-good); } .r-ok { --c: var(--r-ok); } .r-weak { --c: var(--r-weak); }
+.res .bar span { background: var(--c); }
+.res .rating, .res .score { color: var(--c); }
+#more { display: none; margin: 14px auto 0; background: var(--surface-2); color: var(--text); }
+.empty { text-align: center; padding: 28px 12px; color: var(--muted); }
+footer { margin-top: 36px; color: var(--muted); font-size: .88rem; }
+footer h2 { font-size: .95rem; color: var(--text); margin: 0 0 6px; }
+footer p { margin: 0 0 10px; }
+footer a { color: var(--accent); }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-bottom: 10px; }
+.legend span::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--c); margin-right: 6px; }
+@media (max-width: 420px) {
+  .search { flex-direction: column; }
+  h1 { font-size: 1.6rem; }
+}
+</style>
+</head>
+<body>
+<main>
+  <h1>Anagramm-Generator</h1>
+  <p class="lead">Findet Anagramme aus echten Wörtern und sortiert sie danach, wie viel Sinn sie ergeben.</p>
+
+  <form id="form" class="card" autocomplete="off">
+    <div class="search">
+      <input id="q" name="q" type="search" placeholder="Wort oder Satz, z. B. Morgenstern" aria-label="Wort oder Satz" required autofocus>
+      <button id="go" class="btn" type="submit">Anagramme finden</button>
+    </div>
+
+    <div class="row">
+      <div>
+        <span class="field-label" id="lang-label">Sprache</span>
+        <div class="seg" role="radiogroup" aria-labelledby="lang-label">
+          <input type="radio" name="lang" id="l-de" value="de" checked><label for="l-de">Deutsch</label>
+          <input type="radio" name="lang" id="l-en" value="en"><label for="l-en">English</label>
+          <input type="radio" name="lang" id="l-both" value="de,en"><label for="l-both">Beide</label>
+        </div>
+      </div>
+      <div>
+        <span class="field-label" id="w-label">Wörter pro Anagramm</span>
+        <div class="seg" role="radiogroup" aria-labelledby="w-label">
+          <input type="radio" name="w" id="w1" value="1"><label for="w1">1</label>
+          <input type="radio" name="w" id="w2" value="2" checked><label for="w2">bis 2</label>
+          <input type="radio" name="w" id="w3" value="3"><label for="w3">bis 3</label>
+        </div>
+      </div>
+    </div>
+
+    <div class="checks">
+      <label><input type="checkbox" id="good"> Nur sinnvolle (ab 50)</label>
+      <label><input type="checkbox" id="names"> Eigennamen (Englisch)</label>
+      <label><input type="checkbox" id="umlaute"> ä/ö/ü/ß = ae/oe/ue/ss</label>
+    </div>
+
+    <details>
+      <summary>Erweitert</summary>
+      <div class="adv">
+        <div>
+          <label class="field-label" for="zipf">Mindesthäufigkeit der Wörter: <output id="zipf-out">2.5</output></label>
+          <input type="range" id="zipf" min="2.5" max="5" step="0.25" value="2.5">
+          <p class="hint">Höher = nur geläufige Wörter, weniger Exoten.</p>
+        </div>
+        <div>
+          <label class="field-label" for="exclude">Nie verwenden (ein Wort pro Zeile)</label>
+          <textarea id="exclude" spellcheck="false" placeholder="z. B. unerwünschte Begriffe"></textarea>
+          <p class="hint">Wird in diesem Browser gespeichert.</p>
+        </div>
+      </div>
+    </details>
+  </form>
+
+  <div id="status" role="status" aria-live="polite"></div>
+  <ol id="results"></ol>
+  <button id="more" class="btn" type="button">Mehr anzeigen</button>
+
+  <footer>
+    <h2>Wie wird bewertet?</h2>
+    <p>Jedes Wort ist im Rechtschreibwörterbuch (Hunspell) geprüft und kommt in echten Texten vor; Buchstabensalat, Abkürzungen und Tippfehler werden herausgefiltert. Der Sinn-Score (0–100) richtet sich danach, wie gebräuchlich die Wörter sind – das seltenste zählt besonders. Jedes weitere Wort und sehr kurze Füllwörter kosten Punkte.</p>
+    <div class="legend">
+      <span class="r-top">ab 70 sehr sinnvoll</span><span class="r-good">ab 50 sinnvoll</span><span class="r-ok">ab 30 möglich</span><span class="r-weak">darunter schwach</span>
+    </div>
+    <p>Wortdaten: <a href="https://github.com/rspeer/wordfreq">wordfreq</a> und Hunspell-Wörterbücher (de_DE, en_US). Quellcode: <a href="https://github.com/dejaypiii/anagram-generator">anagram-generator</a>.</p>
+  </footer>
+</main>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const form = $("form"), q = $("q"), go = $("go"), status = $("status"), list = $("results"), more = $("more");
+  const PAGE = 50;
+  let shown = 0, current = [], reqId = 0, currentLangs = ["de"], scrollAfter = false;
+
+  const store = {
+    get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+    set(k, v) { try { localStorage.setItem(k, v); } catch { /* privater Modus */ } },
+  };
+
+  let worker = null;
+  try { worker = new Worker("worker.js"); } catch (e) { worker = null; }
+
+  const val = (name) => form.querySelector(`input[name=${name}]:checked`).value;
+  const setRadio = (name, v) => { const el = form.querySelector(`input[name=${name}][value="${v}"]`); if (el) el.checked = true; };
+
+  // Zustand aus URL (teilbare Links) bzw. gespeicherten Einstellungen
+  const params = new URLSearchParams(location.search);
+  setRadio("lang", params.get("l") || store.get("ana.lang") || "de");
+  setRadio("w", params.get("w") || store.get("ana.w") || "2");
+  $("good").checked = store.get("ana.good") === "1";
+  $("names").checked = store.get("ana.names") === "1";
+  $("umlaute").checked = store.get("ana.umlaute") === "1";
+  $("zipf").value = store.get("ana.zipf") || "2.5";
+  $("zipf-out").textContent = $("zipf").value;
+  $("exclude").value = store.get("ana.exclude") || "";
+  $("zipf").addEventListener("input", () => { $("zipf-out").textContent = $("zipf").value; });
+
+  function ratingClass(s) { return s >= 70 ? "r-top" : s >= 50 ? "r-good" : s >= 30 ? "r-ok" : "r-weak"; }
+
+  function renderMore() {
+    const frag = document.createDocumentFragment();
+    const multi = currentLangs.length > 1;
+    current.slice(shown, shown + PAGE).forEach((a, i) => {
+      const li = document.createElement("li");
+      li.className = "res " + ratingClass(a.score);
+      const rank = document.createElement("span"); rank.className = "rank"; rank.textContent = shown + i + 1;
+      const text = document.createElement("span"); text.className = "text"; text.textContent = a.text;
+      if (multi) { const l = document.createElement("span"); l.className = "lang"; l.textContent = a.lang; text.append(l); }
+      const score = document.createElement("span"); score.className = "score"; score.textContent = a.score.toFixed(1);
+      const meta = document.createElement("span"); meta.className = "meta";
+      const bar = document.createElement("span"); bar.className = "bar";
+      const fill = document.createElement("span"); fill.style.width = a.score + "%"; bar.append(fill);
+      const rating = document.createElement("span"); rating.className = "rating"; rating.textContent = a.rating;
+      meta.append(bar, rating);
+      li.append(rank, text, score, meta);
+      frag.append(li);
+    });
+    list.append(frag);
+    shown = Math.min(current.length, shown + PAGE);
+    more.style.display = shown < current.length ? "block" : "none";
+    more.textContent = `Mehr anzeigen (${current.length - shown} weitere)`;
+  }
+
+  function run() {
+    const phrase = q.value.trim();
+    if (!phrase) return;
+    const langs = val("lang").split(",");
+    const options = {
+      langs, maxWords: +val("w"), minZipf: +$("zipf").value, minLen: 2,
+      expandUmlauts: $("umlaute").checked, includeInput: false, allowNames: $("names").checked,
+      minScore: $("good").checked ? 50 : 0, timeout: 15000, ui: "de",
+      exclude: $("exclude").value.split(/\n|,/).map((s) => s.trim()).filter(Boolean),
+    };
+    store.set("ana.lang", val("lang")); store.set("ana.w", val("w"));
+    store.set("ana.good", $("good").checked ? "1" : "0"); store.set("ana.names", $("names").checked ? "1" : "0");
+    store.set("ana.umlaute", $("umlaute").checked ? "1" : "0"); store.set("ana.zipf", $("zipf").value);
+    store.set("ana.exclude", $("exclude").value);
+    const url = new URL(location.href);
+    url.searchParams.set("q", phrase); url.searchParams.set("l", val("lang")); url.searchParams.set("w", val("w"));
+    history.replaceState(null, "", url);
+
+    if (!worker) { status.className = "error"; status.textContent = "Dieser Browser unterstützt keine Web Worker."; return; }
+    const id = ++reqId;
+    go.disabled = true;
+    status.className = "";
+    status.textContent = "Suche läuft …";
+    list.replaceChildren(); more.style.display = "none";
+    worker.onmessage = (ev) => {
+      const d = ev.data;
+      if (d.id !== reqId) return;
+      go.disabled = false;
+      if (d.error) {
+        status.className = "error";
+        status.textContent = "Fehler: " + d.error + (location.protocol === "file:" ? " – die Seite muss über einen Webserver (z. B. GitHub Pages) geöffnet werden." : "");
+        return;
+      }
+      current = d.results; shown = 0; currentLangs = langs;
+      if (!current.length) {
+        status.textContent = "";
+        const li = document.createElement("li"); li.className = "empty";
+        li.textContent = "Keine Anagramme aus echten Wörtern gefunden. Mehr Wörter pro Anagramm erlauben?";
+        list.append(li);
+        return;
+      }
+      const n = current.length.toLocaleString("de-DE");
+      status.textContent = `${n} ${current.length === 1 ? "Anagramm" : "Anagramme"} aus echten Wörtern · ${(d.ms / 1000).toLocaleString("de-DE", { maximumFractionDigits: 1 })} s` +
+        (d.complete ? "" : " · Suche abgebrochen, Liste unvollständig (weniger Wörter pro Anagramm wählen)");
+      renderMore();
+      if (scrollAfter && window.innerWidth < 640) status.scrollIntoView({ behavior: "smooth", block: "start" });
+      scrollAfter = false;
+    };
+    worker.postMessage({ id, phrase, options });
+  }
+
+  form.addEventListener("submit", (e) => { e.preventDefault(); scrollAfter = true; q.blur(); run(); });
+  form.addEventListener("change", (e) => { if (e.target.id !== "exclude" && q.value.trim()) run(); });
+  more.addEventListener("click", renderMore);
+
+  if (params.get("q")) { q.value = params.get("q"); run(); }
+})();
+</script>
+</body>
+</html>

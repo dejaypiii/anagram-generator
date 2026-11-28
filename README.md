@@ -109,8 +109,33 @@ python3 anagram.py Regen -f json            # Ausgabe als JSON (oder -f csv)
 | `--timeout S` | Maximale Suchzeit (lange Eingaben mit vielen Wörtern) |
 | `-f table\|json\|csv` | Ausgabeformat |
 
+## Web-Version (GitHub Pages)
+
+Der Ordner [`docs/`](docs/) enthält eine Browser-Version, die ohne Server läuft:
+Suche und Bewertung sind in JavaScript nachgebaut (`docs/anagram.js`), die mit Hunspell
+geprüften Wortlisten liegen fertig in `docs/data/*.tsv`.
+
+**Einschalten:** Auf GitHub unter *Settings → Pages → Build and deployment* als
+*Source* „Deploy from a branch“ wählen, den Branch und den Ordner **`/docs`** auswählen,
+*Save*. Nach ein bis zwei Minuten ist die Seite unter
+`https://<benutzer>.github.io/anagram-generator/` erreichbar.
+
+Links lassen sich teilen, z. B. `…/anagram-generator/?q=Morgenstern&l=de&w=2`.
+
+**Wortlisten neu erzeugen** (nach Änderungen an den Filtern in `anagram.py`, dauert ca. 2 Min.):
+
+```bash
+python3 tools/export_wordlists.py          # docs/data/de.tsv und en.tsv
+```
+
+**Lokal testen:** `python3 -m http.server -d docs` und http://localhost:8000 öffnen
+(direkt als Datei geöffnet können Browser die Wortlisten nicht laden).
+
 ## Tests
 
 ```bash
 python3 -m unittest discover -s tests -v
 ```
+
+`tests/test_web_parity.py` vergleicht dabei die Ergebnisse der Web-Version (über Node.js)
+mit denen von `anagram.py`.

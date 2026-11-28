@@ -19,6 +19,7 @@ import argparse
 import csv
 import glob
 import json
+import math
 import os
 import sys
 import time
@@ -241,7 +242,8 @@ def sense_score(words: list[str], zipfs: list[float]) -> float:
     base = 0.6 * (sum(zipfs) / n) + 0.4 * min(zipfs)
     base -= 0.8 * (n - 1)
     base -= 0.5 * sum(1 for w in words if len(w) <= 2)
-    return round(max(0.0, min(100.0, base / ZIPF_FULL_SCORE * 100)), 1)
+    s = max(0.0, min(100.0, base / ZIPF_FULL_SCORE * 100))
+    return math.floor(s * 10 + 0.5) / 10  # kaufmännisch runden, wie docs/anagram.js
 
 
 def find_anagrams(
