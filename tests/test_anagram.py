@@ -7,7 +7,10 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from anagram import find_anagrams, find_dictionary, load_spellchecker, normalize, sense_score
 
 DICT = find_dictionary("de")
-SPELL = load_spellchecker(DICT) if DICT else None
+SPELL = {"de": load_spellchecker(DICT)} if DICT else {}
+EN_DICT = find_dictionary("en")
+if EN_DICT:
+    SPELL["en"] = load_spellchecker(EN_DICT)
 
 
 def texts(results):
@@ -37,7 +40,7 @@ class ScoreTest(unittest.TestCase):
 
 class FindTest(unittest.TestCase):
     def find(self, phrase, **kw):
-        kw.setdefault("spellchecker", SPELL)
+        kw.setdefault("spellcheckers", SPELL)
         return find_anagrams(phrase, **kw)[0]
 
     def test_single_word_anagrams_sorted(self):
@@ -71,12 +74,52 @@ class FindTest(unittest.TestCase):
         keys = [tuple(sorted(a.text.lower().split())) for a in res]
         self.assertEqual(len(keys), len(set(keys)))
 
-    @unittest.skipUnless(SPELL, "kein Hunspell-Wörterbuch installiert")
+    @unittest.skipUnless("de" in SPELL, "kein deutsches Hunspell-Wörterbuch installiert")
     def test_dictionary_filters_abbreviations_and_capitalizes_nouns(self):
         res = [a.text for a in self.find("Lampe")]
         self.assertIn("Ampel", res)
         for junk in ("mal ep", "map le", "maple"):
             self.assertNotIn(junk, [r.lower() for r in res])
+
+
+
+@unittest.skipUnless("en" in SPELL, "kein englisches Hunspell-Wörterbuch installiert")
+class EnglishTest(unittest.TestCase):
+    def find(self, phrase, **kw):
+        kw.setdefault("spellcheckers", SPELL)
+        kw.setdefault("lang", "en")
+        return find_anagrams(phrase, **kw)[0]
+
+    def test_classic_pairs(self):
+        self.assertEqual(texts(self.find("listen", max_words=1))[0], "silent")
+        self.assertIn("dirty room", texts(self.find("dormitory")))
+
+    def test_abbreviations_and_names_filtered(self):
+        words = {w.lower() for a in self.find("listen") for w in a.words}
+        for junk in ("st", "lin", "len", "lis", "els", "est", "isl", "int", "tel"):
+            self.assertNotIn(junk, words)
+
+    def test_names_optional(self):
+        res = texts(self.find("Clint Eastwood", allow_names=True))
+        self.assertTrue(any("atwood" in r for r in res))
+
+    def test_english_ratings(self):
+        self.assertIn(self.find("listen", ui="en")[0].rating, ("very meaningful", "meaningful"))
+
+    def test_mixed_languages(self):
+        # "Lampe" -> deutsch: Ampel, Palme; englisch: maple
+        res = texts(self.find("Lampe", lang="de,en", max_words=1))
+        self.assertIn("ampel", res)
+        self.assertIn("maple", res)
+        langs = {a.text.lower(): a.lang for a in self.find("Lampe", lang="de,en", max_words=1)}
+        self.assertEqual(langs["ampel"], "de")
+        self.assertEqual(langs["maple"], "en")
+
+    def test_mixed_languages_never_mix_within_anagram(self):
+        for a in self.find("Lampe", lang="de,en"):
+            self.assertIn(a.lang, ("de", "en", "de+en"))
+        # "lap me" ist englisch, "Ampel" deutsch – aber nie "Ampel me"
+        self.assertFalse(any("ampel" in r and " " in r for r in texts(self.find("Lampe", lang="de,en"))))
 
 
 if __name__ == "__main__":

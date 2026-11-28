@@ -78,6 +78,14 @@ class SpellChecker:
         self.path = path
         self._dict = Dictionary.from_files(path)
         self._cache: dict[str, str | None] = {}
+        self._stems: set[str] | None = None
+
+    @property
+    def stems(self) -> set[str]:
+        """Grundformen, die wörtlich im Wörterbuch stehen (ohne Ableitungen)."""
+        if self._stems is None:
+            self._stems = {w.stem for w in self._dict.dic.words}
+        return self._stems
 
     def correct_form(self, word: str) -> str | None:
         if word not in self._cache:
@@ -93,6 +101,86 @@ class SpellChecker:
 @lru_cache(maxsize=8)
 def load_spellchecker(path: str) -> SpellChecker:
     return SpellChecker(path)
+
+
+# Echte Zwei-Buchstaben-Wörter. Rechtschreibwörterbücher akzeptieren auch
+# Abkürzungen wie "st", "mr", "tv", "co"; die sind kein Anagramm-Material.
+SHORT_WORDS = {
+    "de": set("ab am an da du eh ei er es im in ja je ob oh so um wo zu öl po ur".split()),
+    "en": set("am an as at be by do go he hi if in is it me my no of oh ok on or ox so to up us we "
+              "ax ex ah eh ha ho id lo ma pa ye yo ow um uh".split()),
+}
+
+# Abkürzungen, die Rechtschreibwörterbücher trotzdem als Wort akzeptieren.
+ABBREVIATIONS = {
+    "en": set("etc inc ltd isl int sec tel lin cpl sgt mph kph lbs hrs yds pct viz".split()),
+}
+
+# Englisches Hunspell erzeugt aus kurzen Stämmen per Endung leicht Pseudowörter
+# ("el" -> "els", "li" -> "lis"). Dreibuchstabige Wörter müssen dort daher
+# wörtlich im Wörterbuch stehen.
+STRICT_THREE_LETTER = {"en"}
+
+# Sprachen, in denen Nomen großgeschrieben werden. Anderswo heißt "nur groß gültig":
+# Eigenname (Len, Atwood, Edison) – wird standardmäßig ausgefiltert.
+NOUN_CAPITALIZING = {"de", "lb"}
+
+TEXTS = {
+    "de": {
+        "ratings": ("sehr sinnvoll", "sinnvoll", "möglich", "schwach"),
+        "header": 'Anagramme für "{phrase}" ({letters} Buchstaben, Sprache: {lang}, '
+                  'max. {max_words} Wörter, Wörterbuch: {source})',
+        "freq_only": "nur Häufigkeit",
+        "none": "Keine Anagramme aus echten Wörtern gefunden.",
+        "cols": ("Rang", "Anagramm", "Sinn", "Bewertung"),
+        "lang_col": "Sprache",
+        "shown": "{shown} von {total} sinnvollen Anagrammen angezeigt.",
+        "timeout": "Hinweis: Suche nach {t:g} s abgebrochen, Liste ist unvollständig "
+                   "(--timeout erhöhen oder --max-words senken).",
+        "no_dict": "Hinweis: kein Hunspell-Wörterbuch für '{lang}' gefunden, prüfe nur "
+                   "über Worthäufigkeit (siehe README).",
+    },
+    "en": {
+        "ratings": ("very meaningful", "meaningful", "possible", "weak"),
+        "header": 'Anagrams of "{phrase}" ({letters} letters, language: {lang}, '
+                  'max. {max_words} words, dictionary: {source})',
+        "freq_only": "frequency only",
+        "none": "No anagrams made of real words found.",
+        "cols": ("Rank", "Anagram", "Sense", "Rating"),
+        "lang_col": "Lang",
+        "shown": "Showing {shown} of {total} meaningful anagrams.",
+        "timeout": "Note: search stopped after {t:g} s, list is incomplete "
+                   "(raise --timeout or lower --max-words).",
+        "no_dict": "Note: no Hunspell dictionary found for '{lang}', checking by word "
+                   "frequency only (see README).",
+    },
+}
+
+
+def parse_langs(lang: str | list[str]) -> list[str]:
+    """"de", "de,en" oder ["de", "en"] -> ["de", "en"]."""
+    if isinstance(lang, str):
+        lang = lang.replace("+", ",").split(",")
+    return [l.strip().lower() for l in lang if l.strip()]
+
+
+def validate(word: str, z: float, lang: str, checker: "SpellChecker | None",
+             allow_names: bool) -> str | None:
+    """Echtes Wort? Gibt die korrekte Schreibweise zurück, sonst None."""
+    if len(word) == 2 and lang in SHORT_WORDS and word not in SHORT_WORDS[lang]:
+        return None
+    if word in ABBREVIATIONS.get(lang, ()):
+        return None
+    if checker is None:
+        return word if short_word_ok(word, z) else None
+    form = checker.correct_form(word)
+    if form is None:
+        return None
+    if len(word) == 3 and lang in STRICT_THREE_LETTER and form not in checker.stems:
+        return None
+    if form != word and not allow_names and lang not in NOUN_CAPITALIZING:
+        return None
+    return form
 
 
 def short_word_ok(word: str, z: float) -> bool:
@@ -129,16 +217,15 @@ class Anagram:
     score: float          # Sinn-Score 0–100
     rating: str           # Klartext-Bewertung
     zipf: list[float] = field(default_factory=list)
+    lang: str = ""
 
 
-def rate(score: float) -> str:
-    if score >= 70:
-        return "sehr sinnvoll"
-    if score >= 50:
-        return "sinnvoll"
-    if score >= 30:
-        return "möglich"
-    return "schwach"
+def rate(score: float, ui: str = "de") -> str:
+    labels = TEXTS.get(ui, TEXTS["de"])["ratings"]
+    for limit, label in zip((70, 50, 30), labels):
+        if score >= limit:
+            return label
+    return labels[-1]
 
 
 def sense_score(words: list[str], zipfs: list[float]) -> float:
@@ -159,7 +246,7 @@ def sense_score(words: list[str], zipfs: list[float]) -> float:
 
 def find_anagrams(
     phrase: str,
-    lang: str = "de",
+    lang: str | list[str] = "de",
     max_words: int = 2,
     min_zipf: float = 2.5,
     min_len: int = 2,
@@ -168,9 +255,38 @@ def find_anagrams(
     exclude: set[str] | None = None,
     min_score: float = 0.0,
     timeout: float = 20.0,
-    spellchecker: SpellChecker | None = None,
+    spellcheckers: dict[str, SpellChecker] | None = None,
+    allow_names: bool = False,
+    ui: str = "de",
 ) -> tuple[list[Anagram], bool]:
-    """Sucht Anagramme. Gibt (Ergebnisse sortiert nach Sinn, vollständig?) zurück."""
+    """Sucht Anagramme. Gibt (Ergebnisse sortiert nach Sinn, vollständig?) zurück.
+
+    ``lang`` kann mehrere Sprachen enthalten ("de,en"): dann zählt ein Wort,
+    wenn es in mindestens einer davon echt ist. ``spellcheckers`` ordnet jeder
+    Sprache ihr Hunspell-Wörterbuch zu; fehlt es, wird nur über Häufigkeit geprüft.
+    """
+    langs = parse_langs(lang)
+    if len(langs) > 1:
+        # Jede Sprache für sich suchen: keine deutsch-englischen Mischsätze.
+        merged: dict[tuple[str, ...], Anagram] = {}
+        complete = True
+        for lg in langs:
+            found, ok = find_anagrams(
+                phrase, lg, max_words, min_zipf, min_len, expand_umlauts, include_input,
+                exclude, min_score, timeout / len(langs), spellcheckers, allow_names, ui)
+            complete &= ok
+            for a in found:
+                k = tuple(sorted(w.lower() for w in a.words))
+                if k not in merged:
+                    merged[k] = a
+                else:
+                    other = merged[k]
+                    a.lang = other.lang = f"{other.lang}+{lg}"
+                    if a.score > other.score:
+                        merged[k] = a
+        results = sorted(merged.values(), key=lambda a: (-a.score, len(a.words), a.text))
+        return results, complete
+
     target = normalize(phrase, expand_umlauts)
     if not target:
         return [], True
@@ -181,22 +297,20 @@ def find_anagrams(
 
     # 1) Kandidaten: echte Wörter, deren Buchstaben in der Eingabe enthalten sind.
     best: dict[str, tuple[str, float]] = {}  # normalisiert -> (Anzeigeform, zipf)
-    for word, z in load_lexicon(lang, min_zipf, min_len).items():
-        key = normalize(word, expand_umlauts)
-        if len(key) < min_len or len(key) > len(target) or key in exclude:
-            continue
-        c = Counter(key)
-        if any(c[ch] > target_count.get(ch, 0) for ch in c):
-            continue
-        if spellchecker is not None:
-            form = spellchecker.correct_form(word)
-            if form is None:
+    for lg in langs:
+        checker = (spellcheckers or {}).get(lg)
+        for word, z in load_lexicon(lg, min_zipf, min_len).items():
+            key = normalize(word, expand_umlauts)
+            if len(key) < min_len or len(key) > len(target) or key in exclude:
                 continue
-            word = form
-        elif not short_word_ok(word, z):
-            continue
-        if key not in best or z > best[key][1]:
-            best[key] = (word, z)
+            if key in best and best[key][1] >= z:
+                continue
+            c = Counter(key)
+            if any(c[ch] > target_count.get(ch, 0) for ch in c):
+                continue
+            form = validate(word, z, lg, checker, allow_names)
+            if form is not None:
+                best[key] = (form, z)
 
     # Länger zuerst, dann häufiger: gute Treffer werden früh gefunden.
     cands = sorted(best.items(), key=lambda kv: (-len(kv[0]), -kv[1][1], kv[0]))
@@ -219,7 +333,7 @@ def find_anagrams(
         zipfs = [cands[i][1][1] for i in indices]
         s = sense_score(words, zipfs)
         if s >= min_score:
-            results.append(Anagram(" ".join(words), words, s, rate(s), zipfs))
+            results.append(Anagram(" ".join(words), words, s, rate(s, ui), zipfs, langs[0]))
 
     def is_trivial(keys: list[str]) -> bool:
         """Eingabe selbst oder nur zerlegt (Kinderzimmer -> Kinder Zimmer)."""
@@ -264,7 +378,12 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(
         description="Anagramme erzeugen, nach Sinn bewerten und Nicht-Wörter herausfiltern.")
     p.add_argument("phrase", nargs="+", help="Wort oder Wortgruppe")
-    p.add_argument("-l", "--lang", default="de", help="Sprache (de, en, fr, …), Standard: de")
+    p.add_argument("-l", "--lang", default="de",
+                   help="Sprache(n): de, en, de,en (gemischt), fr, …; Standard: de")
+    p.add_argument("--ui", choices=sorted(TEXTS),
+                   help="Sprache der Ausgabe (Standard: erste Sprache von --lang)")
+    p.add_argument("--namen", "--names", dest="names", action="store_true",
+                   help="Eigennamen zulassen (Englisch u. a.; im Deutschen nicht unterscheidbar)")
     p.add_argument("-w", "--max-words", type=int, default=2,
                    help="Höchstzahl Wörter pro Anagramm (Standard: 2)")
     p.add_argument("-n", "--top", type=int, default=30, help="Anzahl angezeigter Ergebnisse (0 = alle)")
@@ -276,7 +395,9 @@ def main(argv: list[str] | None = None) -> int:
                    help="ä/ö/ü/ß wie ae/oe/ue/ss behandeln")
     p.add_argument("--include-input", action="store_true", help="Eingabewort selbst mit anzeigen")
     p.add_argument("--exclude-file", help="Datei mit Wörtern (eins pro Zeile), die nie erscheinen sollen")
-    p.add_argument("--dict", help="Pfad zu einem Hunspell-Wörterbuch (ohne .dic/.aff)")
+    p.add_argument("--dict", action="append", metavar="PFAD",
+                   help="Pfad zu einem Hunspell-Wörterbuch (ohne .dic/.aff), je Sprache einmal "
+                        "in der Reihenfolge von --lang")
     p.add_argument("--no-dict", action="store_true",
                    help="Kein Rechtschreibwörterbuch verwenden (nur Worthäufigkeit)")
     p.add_argument("--timeout", type=float, default=20.0, help="Maximale Suchzeit in Sekunden")
@@ -289,20 +410,24 @@ def main(argv: list[str] | None = None) -> int:
         with open(args.exclude_file, encoding="utf-8") as fh:
             exclude = {line.strip() for line in fh if line.strip() and not line.startswith("#")}
 
-    spellchecker = None
+    langs = parse_langs(args.lang)
+    ui = args.ui or (langs[0] if langs and langs[0] in TEXTS else "de")
+    t = TEXTS[ui]
+    spellcheckers: dict[str, SpellChecker] = {}
     if not args.no_dict:
-        path = args.dict or find_dictionary(args.lang)
-        if path:
-            spellchecker = load_spellchecker(path)
-        else:
-            print(f"Hinweis: kein Hunspell-Wörterbuch für '{args.lang}' gefunden, prüfe nur "
-                  "über Worthäufigkeit (siehe README).", file=sys.stderr)
+        given = args.dict or []
+        for i, lg in enumerate(langs):
+            path = given[i] if i < len(given) else find_dictionary(lg)
+            if path:
+                spellcheckers[lg] = load_spellchecker(path)
+            else:
+                print(t["no_dict"].format(lang=lg), file=sys.stderr)
 
     results, complete = find_anagrams(
-        phrase, lang=args.lang, max_words=args.max_words, min_zipf=args.min_zipf,
+        phrase, lang=langs, max_words=args.max_words, min_zipf=args.min_zipf,
         min_len=args.min_len, expand_umlauts=args.umlaute, include_input=args.include_input,
         exclude=exclude, min_score=args.min_score, timeout=args.timeout,
-        spellchecker=spellchecker)
+        spellcheckers=spellcheckers, allow_names=args.names, ui=ui)
     shown = results if args.top == 0 else results[: args.top]
 
     if args.format == "json":
@@ -311,26 +436,29 @@ def main(argv: list[str] | None = None) -> int:
         print()
     elif args.format == "csv":
         w = csv.writer(sys.stdout)
-        w.writerow(["rang", "anagramm", "sinn_score", "bewertung", "zipf"])
+        w.writerow(["rang", "anagramm", "sinn_score", "bewertung", "sprache", "zipf"])
         for i, a in enumerate(shown, 1):
-            w.writerow([i, a.text, a.score, a.rating, " ".join(f"{z:.2f}" for z in a.zipf)])
+            w.writerow([i, a.text, a.score, a.rating, a.lang, " ".join(f"{z:.2f}" for z in a.zipf)])
     else:
         letters = len(normalize(phrase, args.umlaute))
-        source = os.path.basename(spellchecker.path) if spellchecker else "nur Häufigkeit"
-        print(f'Anagramme für "{phrase}" ({letters} Buchstaben, Sprache: {args.lang}, '
-              f'max. {args.max_words} Wörter, Wörterbuch: {source})')
+        source = "+".join(os.path.basename(c.path) for c in spellcheckers.values()) or t["freq_only"]
+        print(t["header"].format(phrase=phrase, letters=letters, lang="+".join(langs),
+                                 max_words=args.max_words, source=source))
         if not shown:
-            print("Keine Anagramme aus echten Wörtern gefunden.")
+            print(t["none"])
         else:
-            width = max(len("Anagramm"), *(len(a.text) for a in shown))
-            print(f"{'Rang':>4}  {'Anagramm':<{width}}  {'Sinn':>5}  Bewertung")
-            print(f"{'-' * 4}  {'-' * width}  {'-' * 5}  {'-' * 13}")
+            rank, name, sense, rating = t["cols"]
+            width = max(len(name), *(len(a.text) for a in shown))
+            multi = len(langs) > 1
+            lw = max(len(t["lang_col"]), *(len(a.lang) for a in shown)) if multi else 0
+            lcol = (lambda x: f"  {x:<{lw}}") if multi else (lambda x: "")
+            print(f"{rank:>4}  {name:<{width}}{lcol(t['lang_col'])}  {sense:>5}  {rating}")
+            print(f"{'-' * 4}  {'-' * width}{lcol('-' * lw)}  {'-' * 5}  {'-' * 15}")
             for i, a in enumerate(shown, 1):
-                print(f"{i:>4}  {a.text:<{width}}  {a.score:>5.1f}  {a.rating}")
-            print(f"\n{len(shown)} von {len(results)} sinnvollen Anagrammen angezeigt.")
+                print(f"{i:>4}  {a.text:<{width}}{lcol(a.lang)}  {a.score:>5.1f}  {a.rating}")
+            print("\n" + t["shown"].format(shown=len(shown), total=len(results)))
         if not complete:
-            print(f"Hinweis: Suche nach {args.timeout:g} s abgebrochen, Liste ist unvollständig "
-                  "(--timeout erhöhen oder --max-words senken).")
+            print(t["timeout"].format(t=args.timeout))
     return 0
 
 
